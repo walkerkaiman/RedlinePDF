@@ -22,3 +22,18 @@ test('cli errors loudly on missing input (exit 3, JSON on stderr)', () => {
   try { execFileSync('node', ['cli/redline.mjs', 'export', 'nope.redline', 'x.pdf']); throw new Error('should have failed'); }
   catch (e: any) { expect(e.status).toBe(3); expect(JSON.parse(e.stderr.toString()).error).toMatch(/input not found/); }
 });
+
+test('cli batch flags a never-exported project, --fix creates the export', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'batch-'));
+  fs.copyFileSync('tests/fixtures/marked-project.redline', path.join(dir, 'plan.redline'));
+  const scan = JSON.parse(execFileSync('node', ['cli/redline.mjs', 'batch', '--root', dir]).toString());
+  expect(scan).toHaveLength(1);
+  expect(scan[0].stale).toBe(true);
+  expect(scan[0].export).toBeNull();
+  const fixed = JSON.parse(execFileSync('node', ['cli/redline.mjs', 'batch', '--root', dir, '--fix']).toString());
+  expect(fixed[0].stale).toBe(false);
+  expect(fs.statSync(path.join(dir, 'plan_redline.pdf')).size).toBeGreaterThan(1000);
+  const rerun = JSON.parse(execFileSync('node', ['cli/redline.mjs', 'batch', '--root', dir]).toString());
+  expect(rerun[0].stale).toBe(false);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

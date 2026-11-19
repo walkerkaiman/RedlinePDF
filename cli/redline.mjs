@@ -4,6 +4,7 @@
 import { parseCli, CliUsageError } from './args.mjs';
 import { ensurePreview, exportViaUi } from './harness.mjs';
 import { expectedCounts, checkCounts } from './verify.mjs';
+import { scanProjects } from './stale.mjs';
 import fs from 'node:fs'; import path from 'node:path';
 import os from 'node:os'; import { execFileSync } from 'node:child_process';
 
@@ -11,7 +12,22 @@ const fail = (code, msg, extra) => { process.stderr.write(JSON.stringify({ ok: f
 
 try {
   const opts = parseCli(process.argv.slice(2));
-  if (opts.cmd !== 'export') fail(2, 'batch not wired yet (Slice 3)');
+  if (opts.cmd === 'batch') {
+    if (!fs.existsSync(opts.root)) fail(3, `root not found: ${opts.root}`, { path: path.resolve(opts.root) });
+    if (!fs.existsSync('dist/index.html')) fail(4, 'app not built — run: npm run build');
+    const found = scanProjects(opts.root);
+    if (opts.fix) {
+      const srv = await ensurePreview();
+      for (const f of found) {
+        if (!f.stale) continue;
+        const { bytes } = await exportViaUi(f.project, { dpi: 150, pages: null });
+        fs.writeFileSync(f.expectedExport, bytes);
+        f.export = f.expectedExport; f.stale = false;
+      }
+      if (srv) srv.kill();
+    }
+    process.stdout.write(JSON.stringify(found) + '\n');
+  } else {
   if (!fs.existsSync(opts.input)) fail(3, `input not found: ${opts.input}`, { path: path.resolve(opts.input) });
   if (!fs.existsSync('dist/index.html')) fail(4, 'app not built — run: npm run build');
   const srv = await ensurePreview();
@@ -29,6 +45,7 @@ try {
   process.stdout.write(JSON.stringify(report) + '\n');
   if (srv) srv.kill();
   if (opts.verify && report.verify.ok === false) process.exit(5);
+  }
 } catch (e) {
   fail(e.code ?? 4, e.message);
 }
