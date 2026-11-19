@@ -97,6 +97,33 @@ Capture the current view as a PNG and save it directly to the Desktop:
 
 ---
 
+## CLI
+
+Headless re-export of saved `.redline` projects — no GUI. Requires `npm run build` first (the CLI drives the built frontend via `vite preview` on :4173 + headless Chromium through Playwright).
+
+```bash
+node cli/redline.mjs export <in.redline> <out.pdf> [--dpi N] [--pages all|1,3] [--verify]
+node cli/redline.mjs batch --root <dir> [--fix]
+```
+
+- `export` — loads the project through the real UI, captures the export download, writes `out.pdf`. `--verify` self-checks: per-page markup counts vs the project file, page count via `pdfinfo`, and per-page red-pixel fraction via `pdftoppm` (pages with markups must show red, clean pages must not).
+- `batch` — scans `<dir>` (skipping `archives/`) for `.redline` projects whose `<stem>_redline.pdf` sibling is missing or older than the project (STALE). `--fix` re-exports every stale project to the expected sibling path.
+
+**stdout** is exactly one JSON object (export) or array (batch). Export: `{ok, out, bytes, pageCount, suggestedName, pages:[{page, markups}], verify:{ok, red_frac}}`. Batch: `[{project, expectedExport, export, stale}]` — `export` is the path when a fresh export exists, else `null`.
+
+**Errors** are one JSON object on stderr with exit codes:
+
+| Code | Meaning |
+|------|---------|
+| 2 | usage error (bad flags/args) |
+| 3 | input/root file not found |
+| 4 | harness failure (app not built, browser/export problem) |
+| 5 | `--verify` mismatch (counts or red-pixel presence wrong) |
+
+Never a silent no-op: every failure path exits nonzero with a JSON reason.
+
+---
+
 ## Keyboard Shortcuts
 
 | Action | Shortcut |
