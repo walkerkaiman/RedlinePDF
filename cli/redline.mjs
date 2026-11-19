@@ -3,6 +3,7 @@
 // Exit codes: 0 ok | 2 usage | 3 missing input | 4 harness failure | 5 verify mismatch.
 import { parseCli, CliUsageError } from './args.mjs';
 import { ensurePreview, exportViaUi } from './harness.mjs';
+import { expectedCounts, checkCounts } from './verify.mjs';
 import fs from 'node:fs'; import path from 'node:path';
 import os from 'node:os'; import { execFileSync } from 'node:child_process';
 
@@ -34,10 +35,9 @@ try {
 
 function verify(opts, bytes, counts) {
   const proj = JSON.parse(fs.readFileSync(opts.input, 'utf8')).project;
-  const want = (opts.pages ?? proj.pages.map(p => p.index))
-    .map(i => ({ page: i, markups: proj.pages.find(p => p.index === i).markups.length }));
-  if (counts.length !== want.length || counts.some((c, i) => c.page !== want[i].page || c.markups !== want[i].markups))
-    return { ok: false, reason: 'markup count mismatch', expected: want, got: counts };
+  const want = expectedCounts(opts.pages, proj);
+  const countCheck = checkCounts(counts, want);
+  if (!countCheck.ok) return countCheck;
   // Red-pixel presence via pdftoppm PPM (presence, not quality — no PNG lib).
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'redline-verify-'));
   try {
