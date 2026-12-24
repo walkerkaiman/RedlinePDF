@@ -25,7 +25,9 @@ test('P3 pan over selected',async({page})=>{await open(page,'test.pdf');const b=
 test('P5 style undo',async({page})=>{await open(page,'test.pdf');const b=await vp(page);const cx=b.width/2;
  await box(page,cx-60,200,cx+20,260);log('P5.width before',await D(page,'d.selectedMarkup.style.strokeWidth'));
  await page.evaluate(()=>{const r=document.querySelector('#properties-content input[type=range]') as HTMLInputElement;r.value='9';r.dispatchEvent(new Event('change',{bubbles:true}))});
+ await page.keyboard.press('Control+z');await page.waitForTimeout(200);
  expect(await D(page,'d.markups')).toBe(1);});
 test('P6 undo after structural',async({page})=>{await open(page,'test-3page.pdf');const b=await vp(page);const cx=b.width/2;
  await D(page,'d.rotatePage(2)');await page.waitForTimeout(600);await box(page,cx-60,200,cx+20,260);await box(page,cx-60,300,cx+20,360);
+ await page.keyboard.press('Control+z');await page.waitForTimeout(200);
  expect(await D(page,'d.markups')).toBe(1);});
