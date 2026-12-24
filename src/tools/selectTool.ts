@@ -211,11 +211,14 @@ export const selectTool: ToolProtocol = {
       transformer.getLayer()?.batchDraw();
     }
     // Drop draggable so non-select tools don't accidentally move markups.
+    // Iterate ALL markup-layer nodes, not just selectedMarkupIds: setTool()
+    // clears the selection BEFORE emitting 'tool-change', so deactivate()
+    // (called from that emit) sees an empty selection — a selected-only loop
+    // would leave the node draggable and pan would drag it.
     const sm2 = getSM();
     if (sm2) {
-      for (const id of appState.state.selectedMarkupIds) {
-        const n = sm2.findNode(id);
-        if (n) { n.draggable(false); n.off('.seldrag'); }
+      for (const n of sm2.markupLayer.getChildren()) {
+        n.draggable(false); n.off('.seldrag');
       }
     }
     const stage = sm?.stage;

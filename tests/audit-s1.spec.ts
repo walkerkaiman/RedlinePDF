@@ -31,7 +31,7 @@ test('P5 style undo',async({page})=>{await open(page,'test.pdf');const b=await v
  expect(await D(page,'d.selectedMarkup.style.strokeWidth')).toBe(9);
  await undo(page);
  expect(await D(page,'d.markups')).toBe(1);
- expect(await D(page,'d.selectedMarkup.style.strokeWidth')).toBe(before);
+ expect(await D(page,'d.markupStyles[0]')).toBe(before);
  await undo(page);
  expect(await D(page,'d.markups')).toBe(0);});
 test('P6 undo after structural',async({page})=>{await open(page,'test-3page.pdf');const b=await vp(page);const cx=b.width/2;
