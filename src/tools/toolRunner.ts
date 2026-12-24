@@ -42,7 +42,13 @@ export class ToolRunner {
   /** Activate a tool protocol — binds listeners to the stage once it exists. */
   setActiveTool(protocol: ToolProtocol | null): void {
     // First, deactivate any active tool (unbinds its listeners).
-    if (this._activeProtocol) this.deactivate();
+    // Re-binding the SAME tool (e.g. clicking Select again) must NOT run the
+    // protocol's deactivate(): SelectTool.deactivate() drops draggable on all
+    // markup nodes, and setTool() has already cleared the selection, so
+    // nothing would re-enable it until the next selection-change — the next
+    // mousedown-drag would then never start. Unbind listeners only.
+    if (this._activeProtocol && this._activeProtocol.id !== protocol?.id) this.deactivate();
+    else if (this._activeProtocol) this.deactivate(true);
 
     this._activeProtocol = protocol;
     if (!protocol) return;
@@ -73,14 +79,17 @@ export class ToolRunner {
 
   /** Set up the runner with required dependencies from main.ts. */
   init(stageManager: KonvaStageManager): void {
-    if (this._stageManager) return; // Already initialized
+    // Same stage: already bound — nothing to do.
+    if (this._stageManager === stageManager) return;
+    // New stage (e.g. renderPage() after loadPdfFile() destroyed the old one):
+    // store it and rebind the active protocol against it. setActiveTool()
+    // deactivates the previous protocol first (which nulls _activeProtocol,
+    // so there is no recursion) and then binds listeners to the new stage.
+    const previous = this._activeProtocol;
     this._stageManager = stageManager;
     console.log('[ToolRunner] Initialized — stage manager bound.');
-    // If a tool was requested before the first page loaded, bind it now.
-    if (this._activeProtocol) {
-      const p = this._activeProtocol;
-      this._activeProtocol = null;
-      this.setActiveTool(p);
+    if (previous) {
+      this.setActiveTool(previous);
     }
   }
 
@@ -248,8 +257,13 @@ export class ToolRunner {
   }
 
   /** Deactivate the current tool — removes listeners and preview shapes. */
-  deactivate(): void {
+  deactivate(skipProtocolDeactivate = false): void {
     const protocol = this._activeProtocol;
+
+    // Protocol cleanup FIRST (e.g. SelectTool.deactivate() kills overlay +
+    // Transformer + draggable) — before off() below, so a selected node is
+    // not left draggable for the next tool (e.g. pan) to move.
+    if (!skipProtocolDeactivate) protocol?.deactivate?.();
 
     if (protocol) {
       console.log(`[ToolRunner] Deactivated tool: ${protocol.id}.`);

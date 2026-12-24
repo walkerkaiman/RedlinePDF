@@ -76,9 +76,15 @@ let project: ProjectData = { version: 1, pdfFileName: '', units: { ...DEFAULT_UN
 // without opening the picker again after the first save.
 let lastSavedProjectPath: string | null = null;
 
-// Undo/redo history (snapshot per action)
-const undoStack: string[] = [];
-const redoStack: string[] = [];
+// Undo/redo history — ONE ordered stack discriminating markup snapshots
+// (per-page) from structural snapshots (whole project + PDF bytes), so
+// undo/redo pops the most recent action regardless of kind.
+type HistoryEntry =
+  | { kind: 'markup'; snapshot: string }
+  | { kind: 'structural'; project: ProjectData; pdfBytes: Uint8Array };
+const history: HistoryEntry[] = [];
+const redoHistory: HistoryEntry[] = [];
+const STRUCTURAL_UNDO_CAP = 100;
 
 // When a measure tool is requested but scale is not set, store it here and redirect to Set Scale first
 let pendingMeasureTool: ToolType | null = null;
@@ -110,30 +116,38 @@ function showToast(message: string, type: 'info' | 'warn' = 'info', duration = 4
 // ── History helpers ───────────────────────────────────────────────────────────
 
 /**
- * Structural undo (combine / reorder / delete / rotate). Separate from the
- * per-page markup stack: a structural snapshot captures the whole project
- * model plus the combined PDF bytes, so one Ctrl+Z reverses a whole merge.
- * Byte copies are heavy, so depth is capped.
+ * Structural undo (combine / reorder / delete / rotate). A structural
+ * snapshot captures the whole project model plus the combined PDF bytes,
+ * so one Ctrl+Z reverses a whole merge. Entries live in the same ordered
+ * `history` stack as markup snapshots; byte copies are heavy, so total
+ * depth is capped (oldest entry shifted).
  */
-interface StructuralSnapshot {
-  project: ProjectData;
-  pdfBytes: Uint8Array;
-}
-const structuralUndoStack: StructuralSnapshot[] = [];
-const structuralRedoStack: StructuralSnapshot[] = [];
-const STRUCTURAL_UNDO_CAP = 10;
+type StructuralSnapshot = Extract<HistoryEntry, { kind: 'structural' }>;
 // Structural ops re-render via a page-change event; that listener normally
 // clears undo history on page navigation, so it must not wipe the structural
 // snapshot we just pushed.
 let suppressPageChangeUndoClear = false;
 
-function pushStructuralUndo(): void {
-  structuralUndoStack.push({
+function pushHistoryEntry(entry: HistoryEntry): void {
+  history.push(entry);
+  if (history.length > STRUCTURAL_UNDO_CAP) history.shift();
+}
+
+function captureStructural(): StructuralSnapshot {
+  return {
+    kind: 'structural',
     project: JSON.parse(JSON.stringify(project)),
     pdfBytes: pdfBytes ? pdfBytes.slice(0) : new Uint8Array(0),
-  });
-  if (structuralUndoStack.length > STRUCTURAL_UNDO_CAP) structuralUndoStack.shift();
-  structuralRedoStack.length = 0;
+  };
+}
+
+function syncUndoAvailability(): void {
+  appState.update({ undoAvailable: history.length > 0, redoAvailable: redoHistory.length > 0 });
+}
+
+function pushStructuralUndo(): void {
+  pushHistoryEntry(captureStructural());
+  redoHistory.length = 0;
 }
 
 async function applyStructural(snap: StructuralSnapshot): Promise<void> {
@@ -161,10 +175,11 @@ function snapshotMarkups(): void {
   // Dedupe: a no-op drag (or repeated trigger) must not push an identical
   // snapshot on top of the stack, or the first Ctrl+Z restores identical
   // state and the user has to press undo again — reads as a dead step.
-  if (undoStack.length > 0 && undoStack[undoStack.length - 1] === snap) return;
-  undoStack.push(snap);
-  redoStack.length = 0;
-  appState.update({ undoAvailable: undoStack.length > 0, redoAvailable: false });
+  const top = history[history.length - 1];
+  if (top?.kind === 'markup' && top.snapshot === snap) return;
+  pushHistoryEntry({ kind: 'markup', snapshot: snap });
+  redoHistory.length = 0;
+  syncUndoAvailability();
   scheduleAutosave();
 }
 
@@ -178,48 +193,50 @@ function restoreSnapshot(snapshot: string, page: import('./model/document.ts').P
 }
 
 function undo(): void {
-  // Structural ops (combine/reorder/delete/rotate) undo first — they replace
-  // the whole document, so per-page markup snapshots are stale across them.
-  if (structuralUndoStack.length > 0) {
+  // Pop only the TOP entry — markup or structural, whichever was most recent.
+  const entry = history.pop();
+  if (!entry) return;
+  if (entry.kind === 'structural') {
     void (async () => {
-      structuralRedoStack.push({ project: JSON.parse(JSON.stringify(project)), pdfBytes: pdfBytes ? pdfBytes.slice(0) : new Uint8Array(0) });
-      await applyStructural(structuralUndoStack.pop()!);
-      appState.update({ undoAvailable: structuralUndoStack.length > 0 || undoStack.length > 0, redoAvailable: true });
+      redoHistory.push(captureStructural());
+      await applyStructural(entry);
+      syncUndoAvailability();
     })();
     return;
   }
   const page = currentPage();
-  if (!page || undoStack.length === 0) return;
+  if (!page) { history.unshift(entry); return; }
   if (activeTool instanceof SelectTool) (activeTool as SelectTool).clearSelection();
   else appState.setSelection(null);
-  redoStack.push(JSON.stringify({ markups: page.markups, countCategories: page.countCategories }));
-  restoreSnapshot(undoStack.pop()!, page);
+  redoHistory.push({ kind: 'markup', snapshot: JSON.stringify({ markups: page.markups, countCategories: page.countCategories }) });
+  restoreSnapshot(entry.snapshot, page);
   rebuildMarkupLayer();
   stageManager?.draw();
-  appState.update({ undoAvailable: undoStack.length > 0, redoAvailable: redoStack.length > 0 });
+  syncUndoAvailability();
   pushCountSummary();
   scheduleAutosave();
 }
 
 function redo(): void {
-  if (structuralRedoStack.length > 0) {
+  const entry = redoHistory.pop();
+  if (!entry) return;
+  if (entry.kind === 'structural') {
     void (async () => {
-      structuralUndoStack.push({ project: JSON.parse(JSON.stringify(project)), pdfBytes: pdfBytes ? pdfBytes.slice(0) : new Uint8Array(0) });
-      if (structuralUndoStack.length > STRUCTURAL_UNDO_CAP) structuralUndoStack.shift();
-      await applyStructural(structuralRedoStack.pop()!);
-      appState.update({ undoAvailable: true, redoAvailable: structuralRedoStack.length > 0 });
+      pushHistoryEntry(captureStructural());
+      await applyStructural(entry);
+      syncUndoAvailability();
     })();
     return;
   }
   const page = currentPage();
-  if (!page || redoStack.length === 0) return;
+  if (!page) { redoHistory.unshift(entry); return; }
   if (activeTool instanceof SelectTool) (activeTool as SelectTool).clearSelection();
   else appState.setSelection(null);
-  undoStack.push(JSON.stringify({ markups: page.markups, countCategories: page.countCategories }));
-  restoreSnapshot(redoStack.pop()!, page);
+  pushHistoryEntry({ kind: 'markup', snapshot: JSON.stringify({ markups: page.markups, countCategories: page.countCategories }) });
+  restoreSnapshot(entry.snapshot, page);
   rebuildMarkupLayer();
   stageManager?.draw();
-  appState.update({ undoAvailable: undoStack.length > 0, redoAvailable: redoStack.length > 0 });
+  syncUndoAvailability();
   pushCountSummary();
   scheduleAutosave();
 }
@@ -671,10 +688,8 @@ async function loadPdfFile(bytes: Uint8Array, fileName: string, filePath: string
     })),
   };
 
-  undoStack.length = 0;
-  redoStack.length = 0;
-  structuralUndoStack.length = 0;
-  structuralRedoStack.length = 0;
+  history.length = 0;
+  redoHistory.length = 0;
   lastSavedProjectPath = null; // new PDF = unsaved project
   appState.update({
     hasPdf: true,
@@ -926,6 +941,7 @@ function buildToolContext(): ToolContext {
 (window as unknown as { __REDLINE_DEBUG?: object })['__REDLINE_DEBUG'] ??= {
   get activeTool(): string | null { return appState.state.activeTool; },
   get markups(): number { const p = currentPage(); return p ? p.markups.length : -1; },
+  get markupStyles(): number[] { const p = currentPage(); return p ? p.markups.map(m => m.style.strokeWidth ?? 0) : []; },
   get markupTypes(): string[] { const p = currentPage(); return p ? (p.markups.map(m => m.type) as string[]) : []; },
   get pageIndex(): number { return appState.state.activePageIndex; },
   get totalPages(): number { return appState.state.totalPages; },
@@ -1524,10 +1540,8 @@ async function loadPdfFromProject(p: ProjectData, b: Uint8Array, projectFileName
     stageManager = null;
 
     pdfRenderer = await loadPdf(b);
-    undoStack.length = 0;
-    redoStack.length = 0;
-    structuralUndoStack.length = 0;
-    structuralRedoStack.length = 0;
+    history.length = 0;
+    redoHistory.length = 0;
     lastSavedProjectPath = projectFilePath; // if opened from recent, path is already known
     appState.update({
       hasPdf: true,
@@ -1916,8 +1930,8 @@ function setupStateListeners(): void {
   appState.on('page-change', async (pageIndex) => {
     if (!pdfRenderer) return;
     if (!suppressPageChangeUndoClear) {
-      undoStack.length = 0;
-      redoStack.length = 0;
+      history.length = 0;
+      redoHistory.length = 0;
       appState.update({ undoAvailable: false, redoAvailable: false });
     }
     await renderPage(pageIndex as number);
@@ -1995,6 +2009,14 @@ function setupStateListeners(): void {
     if (ids.length === 0) return; // no selection → only the global default was updated
     const page = currentPage();
     if (!page) return;
+    // Snapshot BEFORE mutating, only if at least one selected markup will
+    // actually be updated — otherwise undo would pop the pre-draw snapshot.
+    const willUpdate = ids.some((id) => {
+      const m = page.markups.find((x) => x.id === id);
+      return !!m && styleKeyAppliesTo(key, m.type);
+    });
+    if (!willUpdate) return;
+    snapshotMarkups();
     let anyUpdated = false;
     for (const id of ids) {
       const markup = page.markups.find(m => m.id === id);
@@ -2022,6 +2044,8 @@ function setupStateListeners(): void {
     if (!page) return;
     const markup = page.markups.find(m => m.id === ids[0]);
     if (!markup || markup.type !== 'image') return;
+    if (!['opacity', 'strokeColor', 'strokeWidth', 'strokeOpacity'].includes(prop)) return;
+    snapshotMarkups();
     const im = markup as ImageMarkup;
     if (prop === 'opacity') {
       im.opacity = value as number;
