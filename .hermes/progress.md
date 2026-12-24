@@ -41,3 +41,10 @@
 
 ## v0.2.25 released (2026-11-17)
 - Ships: text-handle scaling, cross-page copy/paste, dblclick text re-edit, undo granularity fix. Cargo.toml + tauri.conf.json bumped, tag v0.2.25 pushed (run 44238326139 building binaries).
+
+## Headless CLI implemented (2026-11-18) — plan 2026-11-18_214153-redline-cli-lessons.md
+- All 5 slices committed (f392084..cffae9f): `cli/redline.mjs` export/batch + `cli/args.mjs`/`harness.mjs`/`verify.mjs`/`stale.mjs`; fixtures/marked-project.redline (pen box); tests/unit/cli-args+verify+stale (vitest 9 files/74) + tests/cli-export.spec.ts (3 e2e: export+verify, exit-3 loud, batch --fix). README ## CLI section; redlinepdf-app skill now points at the CLI (old scripts/reexport-redline.mjs was never committed).
+- Mechanics: vite preview :4173 + headless Chromium; `delete window.showSaveFilePicker` forces triggerDownload → Playwright download capture. `--verify` = [EXPORT] console counts vs project JSON + pdfinfo page count + pdftoppm red-pixel fraction (exit 5 on mismatch). batch = mtime stale-scan vs `<stem>_redline.pdf` sibling, skips archives/, `--fix` re-exports.
+- Plan-vs-reality corrections: modal is radio groups (export-quality 96/150/300, export-pages + #export-page-range 1-based) NOT numeric input — off-menu dpi overrides the checked radio's value; style key is strokeColor not stroke; poppler 26 rejects `pdftoppm -ppm` (PPM default); page-count byte scan impossible (pdf-lib ObjStm) → pdfinfo; .redline nesting is proj.project.pages.
+- Verified: build+tsc clean, vitest 74/74, Playwright 54/54 (text-reedit/image-drop flaked once under load avg ~11, green in isolation + rerun), manual `export --verify` → red_frac [0.0039,0,0] ok.
+- Slice 5 decision OPEN (owner): copyPages pass-through for untouched pages — measured 90,077 B raster export vs 1,547 B original (58x); note appended to plan file.
