@@ -22,7 +22,7 @@ One Pi per server at a time; never both in one worktree.
 - [ ] S5 Zoom + export perf: D10, D11, D13, D9 — zoom keeps centre,
       vector export (no raster at DPI), cap canvas MP, rubber-band +
       middle-mouse pan, range validation. Pi :8080.
-- [ ] S6 Extract `src/main.ts` into `app/` modules (only after S1–S5
+- [x] S6 Extract `src/main.ts` into `app/` modules (only after S1–S5
       green; behaviour-preserving, byte-identity probe).
 
 ## Review gate per slice

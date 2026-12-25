@@ -185,8 +185,8 @@ This section explains *intended behavior* and the non-obvious design rules so a 
 Every tool is a plain object (`src/tools/<name>Tool.ts`) conforming to `ToolProtocol`
 (`src/tools/toolProtocol.ts`). `ToolRunner` (`src/tools/toolRunner.ts`) binds **one**
 set of stage listeners and dispatches to the active protocol. To make a tool available
-it MUST be (a) imported and (b) registered in the `toolProtocols` map in `main.ts`
-(~line 55). A tool that is missing from that map is silently inert — this is the #1
+it MUST be (a) imported and (b) registered in the `toolProtocols` map in
+`src/app/toolRegistry.ts`. A tool that is missing from that map is silently inert — this is the #1
 cause of a "tool does nothing" bug.
 
 **Dispatch rule (in `ToolRunner.handleMouseDown`):**
@@ -222,8 +222,8 @@ mouseup, which can be null.)
 
 ### 4. The Measurement Calibration Gate (easy to trip over)
 
-Measuring requires a calibrated page scale. The gate lives in `main.ts` `setupStateListeners`
-(~line 1326): **selecting a measure tool on a page that is not yet calibrated auto-redirects
+Measuring requires a calibrated page scale. The gate lives in `setupStateListeners`
+(`src/app/wiring.ts`): **selecting a measure tool on a page that is not yet calibrated auto-redirects
 to Set Scale** and stashes the intended tool in `pendingMeasureTool`. After the user picks two
 points and confirms the calibration modal, the `scale-set` handler (~line 1374) mirrors the
 scale into `appState.state.scale` and then auto-switches back to the original measure tool.
@@ -245,7 +245,7 @@ and calls `applyValue()` on commit.
 
 ### 6. The `__REDLINE_DEBUG` seam (for tests & diagnosis)
 
-`main.ts` exposes a read-only `window.__REDLINE_DEBUG` object so specs (and you) can assert
+`src/app/debugSeam.ts` exposes a read-only `window.__REDLINE_DEBUG` object so specs (and you) can assert
 app behavior without pixel inspection: `activeTool`, `markups` (count; `<0` = loading
 sentinel), `markupTypes`, `pageIndex`, `selectedIds`, `selectedMarkup`, `renderedNodeIds`,
 `activeCountCategoryId`, `countSymbolSize`. Use these to confirm a tool actually committed a
@@ -256,7 +256,7 @@ markup rather than guessing from the canvas.
 > under the pointer via `stage.getIntersection(pointerPos)` and calls `appState.setSelection(id)`
 > (Shift+click toggles into/out of the multi-selection; clicking empty canvas deselects). On any
 > selection it also draws a dashed highlight and attaches a `Konva.Transformer` so the markup can
-> be dragged (move) or resized/rotated; both emit `markup-transform`, which `main.ts` bakes back
+> be dragged (move) or resized/rotated; both emit `markup-transform`, which `src/app/wiring.ts` bakes back
 > into the PDF-space model.
 >
 > **The stage is scaled/offset to fit the PDF page** (e.g. `stageScale≈0.70, x≈305, y≈40`).
@@ -270,7 +270,7 @@ markup rather than guessing from the canvas.
 
 ### 7. Diagnosing a "broken" tool — checklist
 
-1. Is it registered in `toolProtocols` (main.ts ~55)? Missing → inert.
+1. Is it registered in `toolProtocols` (`src/app/toolRegistry.ts`)? Missing → inert.
 2. `draw` or `onClick`? Click-only tools must have NO `draw` phase.
 3. Is the Konva pointer position converted with `konvaToPdf(...)` before `ADD_MARKUP`?
 4. Is a measure tool being used on an uncalibrated page? → it redirects to Set Scale by design.
@@ -295,7 +295,19 @@ markup rather than guessing from the canvas.
 
 ```
 src/
-  main.ts                App bootstrap and orchestration
+  main.ts                Entry point (calls app/init.ts)
+  app/
+    init.ts              Bootstrap + autosave restore
+    context.ts           Shared mutable app state (ctx)
+    wiring.ts            Keyboard shortcuts + appState listeners
+    toolRegistry.ts      ToolType -> ToolProtocol map
+    render.ts            Page render, stage events, tool activation
+    history.ts           Undo/redo (markup + structural)
+    markup.ts, count.ts  Markup CRUD, copy/paste, autosave; count stamps + legend
+    load.ts, files.ts    Open/combine documents; open/save/export buttons
+    drop.ts, pages.ts    Drag-drop; page panel, reorder/rotate/delete
+    recent.ts, toast.ts  Recent-file menus; toasts
+    debugSeam.ts         window.__REDLINE_DEBUG for e2e
   style.css              Dark-themed professional UI
   model/document.ts      Data types and markup model
   state/appState.ts      Reactive state + event bus
