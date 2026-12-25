@@ -87,6 +87,20 @@ function hitTest(): Konva.Node | null {
   return null;
 }
 
+/** True if the pointer is on the transformer (anchor / border), not the markup. */
+function isTransformerHit(): boolean {
+  const sm = getSM();
+  if (!sm?.stage) return false;
+  const abs = sm.stage.getPointerPosition();
+  if (!abs) return false;
+  let p: Konva.Node | null = sm.stage.getIntersection(abs);
+  while (p) {
+    if (p.id() === 'select-transformer' || (p.name && p.name() === 'select-transformer') || p.className === 'Transformer') return true;
+    p = p.getParent();
+  }
+  return false;
+}
+
 /** Redraw selection highlight + (re)attach the transformer to the selected nodes. */
 function refreshSelectionVisual(): void {
   const sm = getSM();
@@ -153,12 +167,11 @@ if (typeof window !== 'undefined') {
   appState.on('selection-change', () => refreshSelectionVisual());
 }
 
-export const selectTool: ToolProtocol = {
-  id: 'select',
-  name: 'Select',
-  key: 'v',
+let rubberPreview: Konva.Rect | null = null;
+let rubberStart: { x: number; y: number } | null = null;
+let rubberClickGesture = false;
 
-  onClick() {
+function doClick() {
     const sm = getSM();
     if (!sm?.stage) return;
     const abs = sm.stage.getPointerPosition();
@@ -194,6 +207,83 @@ export const selectTool: ToolProtocol = {
     } else {
       appState.setSelection(id);
     }
+  }
+
+function destroyRubberPreview(): void {
+  if (rubberPreview) { rubberPreview.destroy(); rubberPreview = null; }
+  rubberStart = null;
+}
+
+export const selectTool: ToolProtocol = {
+  id: 'select',
+  name: 'Select',
+  key: 'v',
+
+  draw: {
+    startDraw(e: { x: number; y: number }) {
+      rubberClickGesture = false;
+      if (isTransformerHit()) { rubberClickGesture = true; return null; }
+      if (hitTest()) {
+        rubberClickGesture = true;
+        doClick();
+        return null;
+      }
+      const sm = getSM();
+      if (!sm?.interactionLayer) return null;
+      rubberStart = { x: e.x, y: e.y };
+      rubberPreview = new Konva.Rect({
+        name: 'rubber-band',
+        x: e.x, y: e.y, width: 0, height: 0,
+        stroke: '#0077cc', fill: 'rgba(0,119,204,0.08)', strokeWidth: 1,
+        listening: false,
+      });
+      sm.interactionLayer.add(rubberPreview);
+      sm.interactionLayer.batchDraw();
+      return rubberPreview;
+    },
+    midDraw(e: { x: number; y: number }) {
+      if (!rubberPreview || !rubberStart) return;
+      rubberPreview.setAttrs({
+        x: Math.min(rubberStart.x, e.x),
+        y: Math.min(rubberStart.y, e.y),
+        width: Math.abs(e.x - rubberStart.x),
+        height: Math.abs(e.y - rubberStart.y),
+      });
+      getSM()?.interactionLayer?.draw();
+    },
+    endDraw() {
+      if (rubberClickGesture) {
+        rubberClickGesture = false;
+        destroyRubberPreview();
+        return null;
+      }
+      const preview = rubberPreview;
+      if (!preview) { rubberStart = null; return null; }
+      const px = preview.x(); const py = preview.y();
+      const pw = preview.width(); const ph = preview.height();
+      rubberPreview = null; rubberStart = null;
+      preview.destroy();
+      if (pw < 4 && ph < 4) { doClick(); return null; }
+      const sm = getSM();
+      if (!sm) return null;
+      const ids: string[] = [];
+      for (const n of sm.markupLayer.getChildren()) {
+        const id = n.id();
+        if (!id || id === 'select-transformer' || id === 'transformer') continue;
+        if (n.name && n.name() === 'select-transformer') continue;
+        let b: { x: number; y: number; width: number; height: number };
+        try { b = n.getClientRect({ relativeTo: sm.markupLayer }); } catch { continue; }
+        if (b.x < px + pw && b.x + b.width > px && b.y < py + ph && b.y + b.height > py) ids.push(id);
+      }
+      if (ids.length > 1) appState.setMultiSelection(ids);
+      else if (ids.length === 1) appState.setSelection(ids[0]);
+      else appState.setSelection(null);
+      return null;
+    },
+  },
+
+  onClick() {
+    doClick();
   },
 
   onDblClick() {
@@ -204,6 +294,8 @@ export const selectTool: ToolProtocol = {
   },
 
   deactivate() {
+    destroyRubberPreview();
+    rubberClickGesture = false;
     const sm = getSM();
     clearHighlights();
     if (transformer) {

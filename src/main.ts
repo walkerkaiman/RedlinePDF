@@ -946,6 +946,7 @@ function buildToolContext(): ToolContext {
   get pageMarkups(): number[] { return project.pages.map(p => p.markups.length); },
   get pagePanelOpen(): boolean { return pagePanel?.isOpen() ?? false; },
   get drawCounts() { return { ...drawCounts }; },
+  get stagePos() { const s = stageManager?.stage; return s ? { x: s.x(), y: s.y(), scale: s.scaleX(), w: s.width(), h: s.height() } : null; },
   get navToken(): number { return navToken; },
   get lastRenderWasCacheHit(): boolean { return pdfRenderer?.lastRenderWasCacheHit() ?? false; },
   reorderPages(order: number[]): Promise<void> { return reorderPages(order); },

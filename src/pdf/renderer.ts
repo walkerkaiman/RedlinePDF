@@ -47,14 +47,18 @@ export async function loadPdf(bytes: Uint8Array): Promise<PdfRenderer> {
 
     async loadPage(pageIndex: number, scale: number, trackCacheHit = false): Promise<PageInfo> {
       if (destroyed) throw new Error('renderer destroyed');
-      const cached = pageCache.get(pageIndex, scale);
+      const page: PDFPageProxy = await doc.getPage(pageIndex + 1); // pdf.js is 1-indexed
+      // Base dims at scale 1, then clamp the effective scale to the pixel cap
+      // before any cache lookup / render.
+      const baseViewport = page.getViewport({ scale: 1 });
+      const effectiveScale = clampScaleToPixelCap(baseViewport.width, baseViewport.height, scale);
+      const cached = pageCache.get(pageIndex, effectiveScale);
       if (cached) {
         if (trackCacheHit) lastWasCacheHit = true;
         return cached;
       }
       if (trackCacheHit) lastWasCacheHit = false;
-      const page: PDFPageProxy = await doc.getPage(pageIndex + 1); // pdf.js is 1-indexed
-      const viewport = page.getViewport({ scale });
+      const viewport = page.getViewport({ scale: effectiveScale });
 
       const canvas = document.createElement('canvas');
       canvas.width = Math.round(viewport.width);
@@ -64,9 +68,6 @@ export async function loadPdf(bytes: Uint8Array): Promise<PdfRenderer> {
       // v4: render only needs canvasContext + viewport
       await page.render({ canvasContext: ctx, viewport }).promise;
 
-      // PDF user-space dimensions at scale=1
-      const baseViewport = page.getViewport({ scale: 1 });
-
       const info: PageInfo = {
         pageNumber: pageIndex + 1,
         widthPts: baseViewport.width,
@@ -74,7 +75,7 @@ export async function loadPdf(bytes: Uint8Array): Promise<PdfRenderer> {
         canvas,
         viewport,
       };
-      pageCache.put(pageIndex, scale, info);
+      pageCache.put(pageIndex, effectiveScale, info);
       return info;
     },
 
@@ -91,6 +92,13 @@ export async function loadPdf(bytes: Uint8Array): Promise<PdfRenderer> {
     isDestroyed(): boolean { return destroyed; },
     lastRenderWasCacheHit(): boolean { return lastWasCacheHit; },
   };
+}
+
+/** Clamp a scale so baseW*baseH*scale^2 does not exceed `cap` pixels. */
+export function clampScaleToPixelCap(baseW: number, baseH: number, scale: number, cap = 100_000_000): number {
+  if (!baseW || !baseH || baseW <= 0 || baseH <= 0 || !scale || scale <= 0) return scale;
+  if (baseW * baseH * scale * scale > cap) return scale * Math.sqrt(cap / (baseW * baseH * scale * scale));
+  return scale;
 }
 
 /**

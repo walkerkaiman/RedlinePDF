@@ -61,34 +61,35 @@ export interface ExportOptions {
 
 /**
  * Parse a human-readable page range string into 0-based page indices.
- * Accepts comma-separated values and ranges (e.g. "1, 3-5, 7").
+ * Accepts comma/semicolon-separated values and ranges (e.g. "1, 3-5, 7").
  * Returns null if the input represents all pages or is empty.
- * Invalid tokens are silently skipped.
+ * Any invalid token (non-numeric, 0, > totalPages, reversed or out-of-range
+ * range) poisons the whole input and returns [].
  */
-function parsePageRange(raw: string, totalPages: number): number[] | null {
+export function parsePageRange(raw: string, totalPages: number): number[] | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
 
   const indices = new Set<number>();
   for (const token of trimmed.split(/[,;]+/)) {
     const part = token.trim();
-    const rangeMatch = part.match(/^(\d+)\s*[-–]\s*(\d+)$/);
+    if (!part) return [];
+    const rangeMatch = part.match(/^(\d+)\s*[-–—]\s*(\d+)$/);
     if (rangeMatch) {
-      const from = parseInt(rangeMatch[1], 10) - 1;
-      const to   = parseInt(rangeMatch[2], 10) - 1;
-      for (let i = Math.max(0, from); i <= Math.min(totalPages - 1, to); i++) {
-        indices.add(i);
-      }
-    } else {
+      const from = parseInt(rangeMatch[1], 10);
+      const to = parseInt(rangeMatch[2], 10);
+      if (from < 1 || to < 1 || from > totalPages || to > totalPages || from > to) return [];
+      for (let i = from - 1; i <= to - 1; i++) indices.add(i);
+    } else if (/^\d+$/.test(part)) {
       const n = parseInt(part, 10);
-      if (!isNaN(n)) {
-        const idx = n - 1;
-        if (idx >= 0 && idx < totalPages) indices.add(idx);
-      }
+      if (n < 1 || n > totalPages) return [];
+      indices.add(n - 1);
+    } else {
+      return [];
     }
   }
 
-  if (indices.size === 0 || indices.size === totalPages) return null;
+  if (totalPages > 0 && indices.size === totalPages) return null;
   return [...indices].sort((a, b) => a - b);
 }
 

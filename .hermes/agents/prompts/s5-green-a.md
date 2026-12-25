@@ -1,0 +1,9 @@
+# S5 GREEN part 1 — Pi :8080, --thinking low
+Repo: /home/kaiman/Documents/Software-Repos/RedlinePDF. Do NOT edit tests/ or src/export/exportPdf.ts, src/pdf/renderer.ts, src/ui/modal.ts (already done). Do NOT commit. Read only the 3 files below (use sed ranges, not whole-file reads where possible).
+
+1. src/canvas/stage.ts setZoom: compute container-centre page point BEFORE scale change: cx=(stage.width()/2-stage.x())/oldScale, cy likewise; set scale then stage.position({x: stage.width()/2 - cx*zoom, y: stage.height()/2 - cy*zoom}). Fall back to old centring if oldScale<=0. If page fits entirely (pageScreenW<=containerW && pageScreenH<=containerH) centre page as before.
+   Also in createStage: DOM middle-mouse pan on stage.container(): mousedown button===1 capture start client+stage pos, preventDefault; mousemove → stage.position(start + client delta); mouseup button 1 → release.
+2. src/tools/selectTool.ts: add draw phase. Extract onClick body into doClick(). startDraw: if hitTest() → doClick(), return null, clickGesture=true. Else create Konva.Rect preview (stroke #0077cc, fill rgba(0,119,204,0.08), listening:false) on interactionLayer, store start, return it. midDraw: resize preview to start/current. endDraw: if preview && dragged>=4px: select markupLayer children (id() non-empty) whose getClientRect({relativeTo: markupLayer}) intersects preview rect (preview coords are in same stage space); appState.setMultiSelection(ids) if >1, setSelection(ids[0]) if 1, setSelection(null) if 0. Destroy preview, return null. deactivate(): destroy leftover preview.
+3. src/main.ts __REDLINE_DEBUG: add `get stagePos() { const s=stageManager?.stage; return s?{x:s.x(),y:s.y(),scale:s.scaleX(),w:s.width(),h:s.height()}:null; }` — find DEBUG block via grep, edit only that spot.
+
+Verify: npx tsc -p tsconfig.json --noEmit (report). Do NOT run playwright (export still broken). git diff --stat only the 3 files.

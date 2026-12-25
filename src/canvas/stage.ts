@@ -606,6 +606,30 @@ export function createStage(containerId: string, width: number, height: number, 
   let bgImage: Konva.Image | null = null;
   let _pageHeightPts = pageHeightPts;
   let _pageWidthPts = 0;
+  let hasPosition = false;
+
+  // Middle-mouse pan via DOM listeners (Konva may not fire button 1 reliably).
+  {
+    const container = stage.container();
+    let panStart: { clientX: number; clientY: number; stageX: number; stageY: number } | null = null;
+    const onDown = (e: MouseEvent): void => {
+      if (e.button !== 1) return;
+      e.preventDefault();
+      panStart = { clientX: e.clientX, clientY: e.clientY, stageX: stage.x(), stageY: stage.y() };
+    };
+    const onMove = (e: MouseEvent): void => {
+      if (!panStart) return;
+      stage.position({ x: panStart.stageX + (e.clientX - panStart.clientX), y: panStart.stageY + (e.clientY - panStart.clientY) });
+      stage.batchDraw();
+    };
+    const onUp = (e: MouseEvent): void => {
+      if (e.button === 1) panStart = null;
+    };
+    container.addEventListener('mousedown', onDown);
+    container.addEventListener('mousemove', onMove);
+    container.addEventListener('mouseup', onUp);
+    container.addEventListener('mouseleave', () => { panStart = null; });
+  }
 
   function getLayerPointer(): Point | null {
     const pos = markupLayer.getRelativePointerPosition();
@@ -663,11 +687,24 @@ export function createStage(containerId: string, width: number, height: number, 
       const containerH = stage.height();
       const pageScreenW = _pageWidthPts * zoom;
       const pageScreenH = _pageHeightPts * zoom;
+      const oldScale = stage.scaleX();
+      const fits = pageScreenW <= containerW && pageScreenH <= containerH;
+      // Compute the container-centre page point BEFORE changing scale.
+      const canPreserve = hasPosition && oldScale > 0 && isFinite(oldScale) && !fits;
+      let centre: { x: number; y: number } | null = null;
+      if (canPreserve) {
+        centre = { x: (containerW / 2 - stage.x()) / oldScale, y: (containerH / 2 - stage.y()) / oldScale };
+      }
       stage.scale({ x: zoom, y: zoom });
-      stage.position({
-        x: Math.max(20, (containerW - pageScreenW) / 2),
-        y: Math.max(20, (containerH - pageScreenH) / 2),
-      });
+      if (centre) {
+        stage.position({ x: containerW / 2 - centre.x * zoom, y: containerH / 2 - centre.y * zoom });
+      } else {
+        stage.position({
+          x: Math.max(20, (containerW - pageScreenW) / 2),
+          y: Math.max(20, (containerH - pageScreenH) / 2),
+        });
+      }
+      hasPosition = true;
       drawCounts.stageSync++;
       stage.draw();
     },
