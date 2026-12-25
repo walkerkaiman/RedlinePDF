@@ -10,23 +10,25 @@ import { initToolbar, showCanvas, updateCursorStatus } from './ui/toolbar.ts';
 import { initPropertiesPanel } from './ui/properties.ts';
 import { showModal, showExportOptionsDialog } from './ui/modal.ts';
 import { showWorking, hideWorking, updateWorking } from './ui/working.ts';
-import { autosaveProject, loadAutosave, importProjectFile, saveWithFilePicker, openSaveFilePicker, writeFileHandle, triggerDownload, cacheRecentFile, getCachedRecentFile, removeCachedRecentFile } from './storage/projectStore.ts';
+import { autosaveProject, loadAutosave, importProjectFile, saveWithFilePicker, openSaveFilePicker, writeFileHandle, triggerDownload, cacheRecentFile, getCachedRecentFile, buildRedlinePayload } from './storage/projectStore.ts';
+import { writeFile, readFile, readTextFile } from '@tauri-apps/plugin-fs';
+import { dlog } from './util/debug.ts';
 import { isTauri, openPdfFileNative, saveFileNative, openProjectFileNative, openRecentPdfNative, openRecentProjectNative, saveSnapshotToDesktop } from './tauri/integration.ts';
 import { getRecentPdfs, getRecentProjects, addRecentPdf, addRecentProject, removeRecentPdf, removeRecentProject } from './storage/recentFiles.ts';
 import { exportRedlinedPdf } from './export/exportPdf.ts';
 import { isImageFile, hasImageExtension, imageMimeFor } from './util/fileTypes.ts';
-import { computeScale } from './measure/scale.ts';
 import { formatLinear, formatArea } from './measure/units.ts';
 import { konvaToPdf, distance, polygonArea, polygonPerimeter } from './geometry/transform.ts';
 import type { Markup, PageData, ProjectData } from './model/document.ts';
 import { DEFAULT_PAGE_SCALE, DEFAULT_UNITS, generateId, COUNT_SYMBOLS, COUNT_COLORS } from './model/document';
 // Count category/markup/types still needed locally
-import type { CountCategory, CountSymbol, CountMarkup, CountLegendMarkup, ImageMarkup, TextMarkup } from './model/document';
+import type { CountCategory, CountMarkup, CountLegendMarkup, ImageMarkup, TextMarkup } from './model/document';
 
 // Import BaseTool for instanceof checks in undo/redo/select (still used)
 import type { BaseTool, ToolContext } from './tools/baseTool';
 import { SelectTool } from './tools/selectTool.ts';
 import type { ToolType } from './state/appState.ts';
+import type { ToolProtocol } from './tools/toolProtocol.ts';
 import { toolRunner } from './tools/toolRunner';
 
 // Protocol objects — fully converted so far. Others stay as classes until migrated.
@@ -45,7 +47,7 @@ import { measureRectTool } from './tools/measureRectTool.ts';
 import { measurePolyTool } from './tools/measurePolyTool.ts';
 import { selectTool } from './tools/selectTool.ts';
 
-const toolProtocols: Record<string, any> = {
+const toolProtocols: Record<ToolType, ToolProtocol> = {
   'line': lineToolProtocol,
   'pen': penTool,
   'arrow': arrowTool,
@@ -287,17 +289,6 @@ function addMarkup(markup: Markup): void {
   });
 
   scheduleAutosave();
-}
-
-function removeMarkupById(id: string): void {
-  const page = currentPage();
-  if (!page) return;
-  const idx = page.markups.findIndex(m => m.id === id);
-  if (idx === -1) return;
-  snapshotMarkups();
-  page.markups.splice(idx, 1);
-  stageManager?.removeMarkupNode(id);
-  appState.setSelection(null);
 }
 
 function removeSelectedMarkups(): void {
@@ -672,8 +663,6 @@ async function loadPdfFile(bytes: Uint8Array, fileName: string, filePath: string
   // Restore the background image (if one was set before any PDF) so it can be
   // replaced by the PDF background after rendering, but also preserved for
   // re-renders if the user zooms.
-  const savedBgImg = pendingBgImage?.img ?? null;
-
   pdfBytes = bytes;
   pdfRenderer = renderer;
 
@@ -1085,7 +1074,7 @@ function activateCurrentTool(): void {
   toolRunner.init(stageManager);
 
   const type = appState.state.activeTool;
-  console.log(`[main] Switching to tool: ${type}`);
+  dlog(`[main] Switching to tool: ${type}`);
 
   // ToolRunner handles event binding internally. Set protocol from appState.
   toolRunner.setActiveTool(toolProtocols[type]);
@@ -1166,19 +1155,17 @@ async function handleSaveProject(): Promise<void> {
   showWorking('Saving project…');
   try {
     if (isTauri()) {
-      const { buildRedlinePayload } = await import('./storage/projectStore.ts');
       const payload = buildRedlinePayload(project, pdfBytes);
       const bytes = new TextEncoder().encode(payload);
       if (lastSavedProjectPath) {
         // Quick-save: overwrite the previously saved file without opening a picker
-        const { writeFile } = await import('@tauri-apps/plugin-fs');
         await writeFile(lastSavedProjectPath, bytes);
       } else {
         const savedPath = await saveFileNative(bytes, suggestedName, 'redline', 'RedlinePDF Projects');
         if (savedPath) lastSavedProjectPath = savedPath;
       }
     } else {
-      const json = (await import('./storage/projectStore.ts')).buildRedlinePayload(project, pdfBytes);
+      const json = buildRedlinePayload(project, pdfBytes);
       const blob = new Blob([json], { type: 'application/json' });
       await saveWithFilePicker(blob, suggestedName, 'RedlinePDF Project', {
         'application/json': ['.redline'],
@@ -1384,7 +1371,6 @@ function setupDragDrop(): void {
         const path = event.payload.paths[0];
         if (!path) return;
         viewport.classList.remove('drag-over');
-        const { readFile, readTextFile } = await import('@tauri-apps/plugin-fs');
         const name = path.split(/[\\/]/).pop() ?? '';
         // OS-drop onto the open page panel → insert at that position.
         let insertAt: number | null = null;
@@ -1576,7 +1562,6 @@ async function loadPdfFromProject(p: ProjectData, b: Uint8Array, projectFileName
     let projCacheKey: string | null = null;
     if (!projectFilePath) {
       projCacheKey = crypto.randomUUID();
-      const { buildRedlinePayload } = await import('./storage/projectStore.ts');
       const payload = buildRedlinePayload(p, b);
       await cacheRecentFile(projCacheKey, new TextEncoder().encode(payload));
     }

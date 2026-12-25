@@ -134,17 +134,3 @@ function decimalToFraction(decimal: number, denominator: number): string {
 function greatestCommonDivisor(a: number, b: number): number {
   return b === 0 ? a : greatestCommonDivisor(b, a % b);
 }
-
-/** Build the scale label shown in the status bar */
-export function formatScaleLabel(pointsPerRealInch: number, unit: LinearUnit): string {
-  if (pointsPerRealInch <= 0) return 'Not calibrated';
-  // How many PDF pts = 1 inch? pointsPerRealInch
-  // Drawing scale e.g. "1" = 10'" means 72pts = 10*12 = 120 real inches
-  const ptsPerInch = PTS_PER_INCH; // 72
-  const realInchesPerDrawingInch = pointsPerRealInch / ptsPerInch;
-  if (realInchesPerDrawingInch >= 12) {
-    const realFeet = realInchesPerDrawingInch / 12;
-    return `1" = ${realFeet % 1 === 0 ? realFeet : realFeet.toFixed(2)}'`;
-  }
-  return `1" = ${realInchesPerDrawingInch.toFixed(2)}"`;
-}

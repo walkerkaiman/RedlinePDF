@@ -3,6 +3,7 @@ import { PDFDocument } from 'pdf-lib';
 import type { Markup, ProjectData, ImageMarkup } from '../model/document.ts';
 import type { PdfRenderer } from '../pdf/renderer.ts';
 import { createMarkupNode } from '../canvas/stage.ts';
+import { dlog } from '../util/debug.ts';
 
 /**
  * Export a redlined PDF.
@@ -35,7 +36,7 @@ export async function exportRedlinedPdf(
     // is reported as landscape widthPts > heightPts here).
     const { widthPts, heightPts } = await pdfRenderer.getPageSizePts(pageData.index);
 
-    console.log(`[EXPORT] Page ${pageData.index}: ${pageData.markups.length} markups`);
+    dlog(`[EXPORT] Page ${pageData.index}: ${pageData.markups.length} markups`);
     // Render original page via pdfjs at the export scale.
     const pageInfo = await pdfRenderer.loadPage(pageData.index, exportScale);
     const canvasW = pageInfo.canvas.width;
@@ -79,7 +80,7 @@ export async function exportRedlinedPdf(
         const dstW = im.width * pxRatio;
         const dstH = im.height * pxRatio;
         ctx.drawImage(bitmap, dstX, dstY, dstW, dstH);
-        console.log(`[EXPORT] drew image markup ${im.id} at ${dstX.toFixed(0)},${dstY.toFixed(0)} ${dstW.toFixed(0)}x${dstH.toFixed(0)}`);
+        dlog(`[EXPORT] drew image markup ${im.id} at ${dstX.toFixed(0)},${dstY.toFixed(0)} ${dstW.toFixed(0)}x${dstH.toFixed(0)}`);
       } catch (err) {
         console.warn(`[EXPORT] failed to render image markup ${im.id}:`, err);
       }
@@ -108,11 +109,11 @@ async function renderMarkupCanvas(
   targetW: number,
   targetH: number,
 ): Promise<HTMLCanvasElement> {
-  console.log(`[EXPORT] renderMarkupCanvas: ${markups.length} markups, pts=${widthPts}x${heightPts}, pixels=${targetW}x${targetH}`);
+  dlog(`[EXPORT] renderMarkupCanvas: ${markups.length} markups, pts=${widthPts}x${heightPts}, pixels=${targetW}x${targetH}`);
 
   // Dump markup details for debugging coord issues
   for (const m of markups) {
-    console.log(`[EXPORT]   markup ${m.type} id=${m.id}:`, JSON.stringify(m as unknown));
+    dlog(`[EXPORT]   markup ${m.type} id=${m.id}:`, JSON.stringify(m as unknown));
   }
 
   const container = document.createElement('div');
@@ -127,7 +128,7 @@ async function renderMarkupCanvas(
 
   // Verify container actually got the dimensions we asked for.
   const rect = container.getBoundingClientRect();
-  console.log('[EXPORT] container rect:', { top: rect.top, width: rect.width, height: rect.height });
+  dlog('[EXPORT] container rect:', { top: rect.top, width: rect.width, height: rect.height });
 
   // Stage size matches the PDF page in points.
   const stage = new Konva.Stage({ container, width: widthPts, height: heightPts });
@@ -144,13 +145,13 @@ async function renderMarkupCanvas(
   layer.draw();
 
   // Verify layer actually has children before capturing.
-  console.log('[EXPORT] layer child count:', layer.getChildren().length);
+  dlog('[EXPORT] layer child count:', layer.getChildren().length);
 
   // Instead of using stage.toCanvas() (which has proven unreliable with
   // drawScene), read the layer's own internal canvas which was just rendered
   // by layer.draw(). Scale it up to match the target pixel dimensions.
   const layerCanvas = layer.getCanvas()._canvas as HTMLCanvasElement;
-  console.log(`[EXPORT] layer canvas: ${layerCanvas.width}x${layerCanvas.height}`);
+  dlog(`[EXPORT] layer canvas: ${layerCanvas.width}x${layerCanvas.height}`);
 
   let rawCanvas: HTMLCanvasElement;
   if (layerCanvas.width === targetW && layerCanvas.height === targetH) {
@@ -161,7 +162,7 @@ async function renderMarkupCanvas(
     rawCanvas.height = targetH;
     rawCanvas.getContext('2d')!.drawImage(layerCanvas, 0, 0, targetW, targetH);
   }
-  console.log(`[EXPORT] rawCanvas: ${rawCanvas.width}x${rawCanvas.height}`);
+  dlog(`[EXPORT] rawCanvas: ${rawCanvas.width}x${rawCanvas.height}`);
 
   // Spot-check a few regions for non-transparent content (avoid full scan on large canvases).
   const checkCtx = rawCanvas.getContext('2d');
@@ -177,7 +178,7 @@ async function renderMarkupCanvas(
         checked++;
       }
     }
-    console.log(`[EXPORT] canvas pixel sample: ${nonTransparent}/${checked} have alpha`);
+    dlog(`[EXPORT] canvas pixel sample: ${nonTransparent}/${checked} have alpha`);
   }
 
   stage.destroy();

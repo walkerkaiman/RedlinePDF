@@ -5,6 +5,7 @@ import type { MarkupStyle } from '../model/document';
 import type { KonvaStageManager } from '../canvas/stage';
 import { appState } from '../state/appState';
 import type { ToolContext } from './baseTool';
+import { dlog } from '../util/debug.ts';
 
 /** Context passed to each draw/interaction phase — tools get everything they need. */
 export interface DrawContext {
@@ -75,7 +76,7 @@ export class ToolRunner {
     window.addEventListener('keydown', keyHandler);
     this._keyHandler = keyHandler;
 
-    console.log(`[ToolRunner] Bound mousedown for ${protocol.id}.`);
+    dlog(`[ToolRunner] Bound mousedown for ${protocol.id}.`);
   }
 
   /** Set up the runner with required dependencies from main.ts. */
@@ -88,7 +89,7 @@ export class ToolRunner {
     // so there is no recursion) and then binds listeners to the new stage.
     const previous = this._activeProtocol;
     this._stageManager = stageManager;
-    console.log('[ToolRunner] Initialized — stage manager bound.');
+    dlog('[ToolRunner] Initialized — stage manager bound.');
     if (previous) {
       this.setActiveTool(previous);
     }
@@ -122,7 +123,7 @@ export class ToolRunner {
   }
 
   /** Resolve the pointer position in stage space for a Konva mouse event. */
-  private _eventPos(e: Konva.KonvaEventObject<MouseEvent>): { x: number; y: number } | null {
+  private _eventPos(_e: Konva.KonvaEventObject<MouseEvent>): { x: number; y: number } | null {
     const sm = this._stageManager;
     if (!sm?.stage) return null;
     // Stage-space coordinates — same source main.ts's status bar uses (markupLayer-relative).
@@ -139,7 +140,7 @@ export class ToolRunner {
     const pos = this._eventPos(e);
     if (!pos) return;
 
-    console.log(`[ToolRunner] ${protocol.id} mousedown at (${pos.x.toFixed(1)}, ${pos.y.toFixed(1)})`);
+    dlog(`[ToolRunner] ${protocol.id} mousedown at (${pos.x.toFixed(1)}, ${pos.y.toFixed(1)})`);
     if (protocol.draw) {
       // Shape-drawing tool — call its startDraw.
       const result = protocol.draw.startDraw(pos);
@@ -155,7 +156,7 @@ export class ToolRunner {
         }
         sm?.interactionLayer?.draw();
 
-        console.log(`[ToolRunner] ${protocol.id} draw started, shape created.`);
+        dlog(`[ToolRunner] ${protocol.id} draw started, shape created.`);
       }
     } else if (protocol.onClick) {
       // Click-only tool — execute immediately.
@@ -178,7 +179,7 @@ export class ToolRunner {
     stage.on('mousemove', this._mousemoveHandler);
     stage.on('mouseup', this._mouseupHandler);
 
-    console.log(`[ToolRunner] Bound mousemove + mouseup for ${protocol.id}.`);
+    dlog(`[ToolRunner] Bound mousemove + mouseup for ${protocol.id}.`);
   }
 
   /** Internal helper to run the onDragMove handler (during drag). */
@@ -189,22 +190,22 @@ export class ToolRunner {
     const pos = this._eventPos(e);
     if (!pos) return;
 
-    console.log(`[ToolRunner] ${protocol.id} midDraw at (${pos.x.toFixed(1)}, ${pos.y.toFixed(1)})`);
+    dlog(`[ToolRunner] ${protocol.id} midDraw at (${pos.x.toFixed(1)}, ${pos.y.toFixed(1)})`);
     protocol.draw.midDraw?.(pos);
   }
 
   /** Internal helper to run the onDragEnd handler (on mouseup). */
-  private handleMouseUp(e?: Konva.KonvaEventObject<MouseEvent>): void {
+  private handleMouseUp(_e?: Konva.KonvaEventObject<MouseEvent>): void {
     const protocol = this._activeProtocol;
     if (!protocol?.draw || !protocol.draw.endDraw) return;
 
-    console.log(`[ToolRunner] ${protocol.id} endDraw — finalizing markup.`);
+    dlog(`[ToolRunner] ${protocol.id} endDraw — finalizing markup.`);
 
     // Call the tool's endDraw to get the finalized Markup object (no extra args per DrawPhase signature).
     const result = protocol.draw.endDraw();
     
     if (result && result.id) {
-      console.log(`[ToolRunner] Adding markup: ${result.type} id=${result.id}`);
+      dlog(`[ToolRunner] Adding markup: ${result.type} id=${result.id}`);
       
       // Destroy the preview shape — the committed markup renders its own node via the
       // ADD_MARKUP pipeline, so leaving the preview behind would leave a ghost overlay.
@@ -219,7 +220,7 @@ export class ToolRunner {
       // Dispatch ADD_MARKUP mutation through pipeline (triggers undo tracking + canvas sync).
       this._dispatchAdd(result as any);
     } else {
-      console.log(`[ToolRunner] endDraw returned null — destroying preview shape.`);
+      dlog(`[ToolRunner] endDraw returned null — destroying preview shape.`);
       
       // No markup created — destroy the preview shape.
       if (this._previewShape) {
@@ -267,9 +268,9 @@ export class ToolRunner {
     if (!skipProtocolDeactivate) protocol?.deactivate?.();
 
     if (protocol) {
-      console.log(`[ToolRunner] Deactivated tool: ${protocol.id}.`);
+      dlog(`[ToolRunner] Deactivated tool: ${protocol.id}.`);
     } else {
-      console.log('[ToolRunner] No active tool to deactivate.');
+      dlog('[ToolRunner] No active tool to deactivate.');
     }
 
     // Clear the preview shape (shape.destroy() removes itself from the stage).
@@ -303,7 +304,6 @@ export class ToolRunner {
   }
 
   private _stageManager: KonvaStageManager | null = null;
-  private _ctx: DrawContext | null = null;
   private _toolContext: ToolContext | null = null;
 
   /** Store the ToolContext built by main.ts (backed by currentPage() lookups). */

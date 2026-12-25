@@ -22,7 +22,7 @@ let previewLabelBg: Konva.Rect | null = null;
 function getScale() { return toolRunner.getScale(); }
 function getUnits() { return toolRunner.getAppState().state.units; }
 
-function getLabel(kx: number, ky: number, kw: number, kh: number): string {
+function getLabel(_kx: number, _ky: number, kw: number, kh: number): string {
   const scale = getScale();
   if (!scale.calibrated) return 'Set scale first';
   const unit = getUnits().linearUnit;

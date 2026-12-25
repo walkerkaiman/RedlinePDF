@@ -105,13 +105,6 @@ export function buildRedlinePayload(project: ProjectData, pdfBytes: Uint8Array):
   return JSON.stringify(payload);
 }
 
-/** Export a .redline project file (JSON + base64 PDF) and trigger download */
-export function exportProjectFile(project: ProjectData, pdfBytes: Uint8Array, fileName: string): void {
-  const json = buildRedlinePayload(project, pdfBytes);
-  const blob = new Blob([json], { type: 'application/json' });
-  triggerDownload(blob, fileName.replace(/\.pdf$/i, '') + '.redline');
-}
-
 /** Parse a .redline file and return project data + PDF bytes */
 export async function importProjectFile(file: File): Promise<{ project: ProjectData; pdfBytes: Uint8Array }> {
   const text = await file.text();

@@ -6,7 +6,17 @@ export default defineConfig({
   },
   build: {
     target: 'esnext',
-    sourcemap: true,
+    sourcemap: false,
+    rolldownOptions: {
+      output: {
+        manualChunks(id: string): string | undefined {
+          if (id.includes('node_modules/konva') || id.includes('node_modules/pdfjs-dist') || id.includes('node_modules/pdf-lib')) {
+            return 'vendor';
+          }
+          return undefined;
+        },
+      },
+    },
   },
   worker: {
     format: 'es',

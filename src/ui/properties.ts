@@ -1,6 +1,6 @@
 import { appState } from '../state/appState.ts';
 import { createColorPicker } from './colorPicker.ts';
-import type { MarkupStyle, MarkupType } from '../model/document.ts';
+import type { MarkupType } from '../model/document.ts';
 import { COUNT_SYMBOLS } from '../model/document.ts';
 
 /**

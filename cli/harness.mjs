@@ -24,7 +24,7 @@ export async function exportViaUi(redlinePath, { dpi, pages }) {
   const browser = await chromium.launch();
   try {
     const ctx = await browser.newContext({ acceptDownloads: true });
-    await ctx.addInitScript(() => { delete window.showSaveFilePicker; });
+    await ctx.addInitScript(() => { delete window.showSaveFilePicker; localStorage.setItem('redline-debug', '1'); });
     const page = await ctx.newPage();
     const exportLines = [];
     page.on('console', m => { const t = m.text(); if (t.startsWith('[EXPORT] Page')) exportLines.push(t); });

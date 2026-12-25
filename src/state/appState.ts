@@ -272,7 +272,7 @@ class AppStateManager {
   }
 
   // Helper to look up current markup by ID in the project pages (used during diff computation)
-  private _getCurrentMarkup(id: string): Markup | undefined {
+  private _getCurrentMarkup(_id: string): Markup | undefined {
     // TODO Phase 4 — once main.ts passes project reference or appState stores project ref, implement properly.
     // For now return undefined — diffs for style updates will be computed externally via a different mechanism
     return undefined;

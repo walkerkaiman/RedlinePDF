@@ -54,7 +54,7 @@ function openNewEditor(kx: number, ky: number, existing?: TextMarkup): void {
   editingId = existing?.id ?? null;
 
   let done = false;
-  const finish = (e?: Event) => {
+  const finish = (_e?: Event) => {
     if (done || !editor) return;
     done = true;
     // Detach the blur listener FIRST so removing the node never re-enters finish.
