@@ -4,6 +4,7 @@ import type { ToolProtocol } from './toolProtocol';
 import type { MarkupStyle } from '../model/document';
 import type { KonvaStageManager } from '../canvas/stage';
 import { appState } from '../state/appState';
+import type { ToolContext } from './baseTool';
 
 /** Context passed to each draw/interaction phase — tools get everything they need. */
 export interface DrawContext {
@@ -303,6 +304,21 @@ export class ToolRunner {
 
   private _stageManager: KonvaStageManager | null = null;
   private _ctx: DrawContext | null = null;
+  private _toolContext: ToolContext | null = null;
+
+  /** Store the ToolContext built by main.ts (backed by currentPage() lookups). */
+  setToolContext(ctx: ToolContext): void {
+    this._toolContext = ctx;
+  }
+
+  /** Active count category for the current page only (null if id absent on that page). */
+  getActiveCountCategory(): import('../model/document.ts').CountCategory | null {
+    return this._toolContext?.getActiveCountCategory() ?? null;
+  }
+
+  getCountSymbolSize(): number {
+    return this._toolContext?.getCountSymbolSize() ?? 10;
+  }
 }
 
 // Singleton instance for use in main.ts and other files.

@@ -11,21 +11,21 @@ import type { CountSymbol } from '../model/document';
 
 /** Commit a count stamp at the Konva-space click point — converted to PDF space before dispatch. */
 function countOnClick(e: { x: number, y: number }): void {
-    // If no category is active (user deleted the last one, or a project loaded with none),
-    // seed a default so the click still stamps instead of silently no-op'ing.
-    if (!toolRunner.getAppState().state.activeCountCategoryId) {
+    // Resolve the active category FOR THE CURRENT PAGE only. If none (no
+    // active id, or the active id is not present on this page — e.g. page 2
+    // after seeding on page 1), seed a category on the current page and
+    // re-resolve.
+    let cat = toolRunner.getActiveCountCategory();
+    if (!cat) {
       toolRunner.getAppState().emit('cmd-count-add-category');
+      cat = toolRunner.getActiveCountCategory();
     }
+    if (!cat) return;
 
-    const activeCatId = toolRunner.getAppState().state.activeCountCategoryId;
-    if (!activeCatId) return;
-
-    // Seed a valid keyword symbol so createCountSymbolShape always renders a
-    // visible shape (a stray Unicode bullet like '●' would fall through the
-    // shape switch and produce an empty, invisible group). The category's own
-    // symbol/color is applied separately when the category is created/changed.
-    const symbol: CountSymbol = 'circle';
-    const color = '#3b82f6';
+    const activeCatId = cat.id;
+    const symbol: CountSymbol = cat.symbol;
+    const color = cat.color;
+    const size = toolRunner.getCountSymbolSize();
 
     const currentPageIndex = toolRunner.getPageIndex();
 
@@ -43,7 +43,7 @@ function countOnClick(e: { x: number, y: number }): void {
       categoryId: activeCatId,
       symbol,
       color,
-      size: 10,
+      size,
     };
 
     toolRunner.getAppState().mutate('ADD_MARKUP', { markup, pageIndex: currentPageIndex });

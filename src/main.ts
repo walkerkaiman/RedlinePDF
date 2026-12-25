@@ -963,6 +963,9 @@ function buildToolContext(): ToolContext {
   rotatePage(index: number): Promise<void> { return rotatePageAt(index); },
   deletePage(index: number): Promise<void> { return deletePageAt(index); },
   get activeCountCategoryId(): string | null { return appState.state.activeCountCategoryId; },
+  get currentMarkups(): Markup[] { return JSON.parse(JSON.stringify(currentPage()?.markups ?? [])) as Markup[]; },
+  get pageSize(): { widthPts: number; heightPts: number } { return { widthPts: stageManager?.pageWidthPts ?? 0, heightPts: stageManager?.pageHeightPts ?? 0 }; },
+  get allCountCategories(): CountCategory[][] { return project.pages.map(p => JSON.parse(JSON.stringify(p.countCategories ?? [])) as CountCategory[]); },
   /** List ids of actual Konva markup nodes on the markup layer (excludes transformer). */
   get renderedNodeIds(): string[] {
     const sm = stageManager;
@@ -1075,6 +1078,7 @@ function buildToolContext(): ToolContext {
 function activateCurrentTool(): void {
   if (!stageManager) return;
 
+  toolRunner.setToolContext(buildToolContext());
   // Wire the runner to this stage exactly once. Must happen before the first
   // setActiveTool call, otherwise _stageManager is null and no listener binds —
   // pan/draw/text/count all die on click with "no reaction".
@@ -1778,8 +1782,52 @@ async function rotatePageAt(index: number): Promise<void> {
   await queueStructural(async () => {
   if (!pdfBytes || !pdfRenderer) return;
   try {
+    const { widthPts: oldW, heightPts: oldH } = await pdfRenderer.getPageSizePts(index);
+    void oldH;
     const bytes = await rotatePdfPage(pdfBytes, index, 90);
-    await applyStructuralOp(bytes, () => {}, `Rotated page ${index + 1} — Ctrl+Z to undo`);
+    await applyStructuralOp(bytes, () => {
+      const page = project.pages[index];
+      if (!page) return;
+      const W = oldW;
+      const remapPt = (x: number, y: number): { x: number; y: number } => ({ x: y, y: W - x });
+      for (const m of page.markups) {
+        switch (m.type) {
+          case 'count':
+          case 'count-legend': {
+            const p = remapPt(m.x, m.y); m.x = p.x; m.y = p.y; break;
+          }
+          case 'box':
+          case 'text':
+          case 'image':
+          case 'measure-rect': {
+            const ox = m.x, oy = m.y, ow = m.width, oh = m.height;
+            m.x = oy; m.y = W - ox - ow; m.width = oh; m.height = ow; break;
+          }
+          case 'pen': {
+            for (let i = 0; i + 1 < m.points.length; i += 2) {
+              const p = remapPt(m.points[i], m.points[i + 1]);
+              m.points[i] = p.x; m.points[i + 1] = p.y;
+            }
+            break;
+          }
+          case 'measure-poly':
+          case 'polygon-area': {
+            m.points = m.points.map(p => remapPt(p.x, p.y)); break;
+          }
+          case 'line':
+          case 'arrow':
+          case 'measure-linear': {
+            const p1 = remapPt(m.x1, m.y1); const p2 = remapPt(m.x2, m.y2);
+            m.x1 = p1.x; m.y1 = p1.y; m.x2 = p2.x; m.y2 = p2.y; break;
+          }
+          case 'ellipse': {
+            const p = remapPt(m.cx, m.cy); m.cx = p.x; m.cy = p.y;
+            const orx = m.rx; m.rx = m.ry; m.ry = orx; break;
+          }
+          default: break;
+        }
+      }
+    }, `Rotated page ${index + 1} — Ctrl+Z to undo`);
   } catch (err) {
     console.error('rotate failed:', err);
     showToast('Rotate failed — document unchanged.', 'warn', 5000);
