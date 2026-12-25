@@ -10,7 +10,7 @@ import { initToolbar, showCanvas, updateCursorStatus } from './ui/toolbar.ts';
 import { initPropertiesPanel } from './ui/properties.ts';
 import { showModal, showExportOptionsDialog } from './ui/modal.ts';
 import { showWorking, hideWorking, updateWorking } from './ui/working.ts';
-import { autosaveProject, clearAutosave, importProjectFile, saveWithFilePicker, openSaveFilePicker, writeFileHandle, triggerDownload, cacheRecentFile, getCachedRecentFile, removeCachedRecentFile } from './storage/projectStore.ts';
+import { autosaveProject, loadAutosave, importProjectFile, saveWithFilePicker, openSaveFilePicker, writeFileHandle, triggerDownload, cacheRecentFile, getCachedRecentFile, removeCachedRecentFile } from './storage/projectStore.ts';
 import { isTauri, openPdfFileNative, saveFileNative, openProjectFileNative, openRecentPdfNative, openRecentProjectNative, saveSnapshotToDesktop } from './tauri/integration.ts';
 import { getRecentPdfs, getRecentProjects, addRecentPdf, addRecentProject, removeRecentPdf, removeRecentProject } from './storage/recentFiles.ts';
 import { exportRedlinedPdf } from './export/exportPdf.ts';
@@ -660,6 +660,10 @@ function scheduleAutosave(): void {
 async function loadPdfFile(bytes: Uint8Array, fileName: string, filePath: string | null = null): Promise<void> {
   showWorking('Loading PDF…');
   try {
+  // Validate first: only destroy the previous document / assign pdfBytes
+  // once the new PDF is known good, so a bad PDF leaves the open doc intact.
+  const renderer = await loadPdf(bytes);
+
   // Destroy previous
   if (pdfRenderer) { pdfRenderer.destroy(); pdfRenderer = null; }
   stageManager?.stage.destroy();
@@ -671,7 +675,7 @@ async function loadPdfFile(bytes: Uint8Array, fileName: string, filePath: string
   const savedBgImg = pendingBgImage?.img ?? null;
 
   pdfBytes = bytes;
-  pdfRenderer = await loadPdf(bytes);
+  pdfRenderer = renderer;
 
   const numPages = pdfRenderer.numPages;
   project = {
@@ -945,6 +949,7 @@ function buildToolContext(): ToolContext {
   get markupTypes(): string[] { const p = currentPage(); return p ? (p.markups.map(m => m.type) as string[]) : []; },
   get pageIndex(): number { return appState.state.activePageIndex; },
   get totalPages(): number { return appState.state.totalPages; },
+  get pdfHead(): string { return pdfBytes ? Array.from(pdfBytes.slice(0, 32)).map(b => String.fromCharCode(b)).join('') : ''; },
   // All seam getters return fresh copies: map() already does, never return
   // project.pages itself — a caller holding the array would see later splices.
   get pageIds(): string[] { return project.pages.map(p => p.pageId); },
@@ -1217,11 +1222,16 @@ async function handleSnapshot(): Promise<void> {
 
 // ── Drag and drop ─────────────────────────────────────────────────────────────
 
+/** Case-insensitive extension check (e.g. UPPER.PDF, Project.REDLINE). */
+function hasExtension(name: string, ext: '.pdf' | '.redline'): boolean {
+  return name.toLowerCase().endsWith(ext);
+}
+
 /** Shared handler for a dropped file path or File object */
 async function handleDroppedFile(file: File): Promise<void> {
   showWorking('Loading…');
   try {
-    if (file.name.endsWith('.pdf')) {
+    if (hasExtension(file.name, '.pdf')) {
       const bytes = new Uint8Array(await file.arrayBuffer());
       // A document is already open → dropping a PDF COMBINES it (appends).
       // With nothing open it simply opens, as before.
@@ -1230,7 +1240,7 @@ async function handleDroppedFile(file: File): Promise<void> {
       } else {
         await loadPdfFile(bytes, file.name, null);
       }
-    } else if (file.name.endsWith('.redline')) {
+    } else if (hasExtension(file.name, '.redline')) {
       const { project: p, pdfBytes: b } = await importProjectFile(file);
       await loadPdfFromProject(p, b, file.name, null);
     } else if (isImageFile(file)) {
@@ -1383,14 +1393,14 @@ function setupDragDrop(): void {
         }
         showWorking('Loading…');
         try {
-          if (name.endsWith('.pdf')) {
+          if (hasExtension(name, '.pdf')) {
             const bytes = await readFile(path);
             if (appState.state.hasPdf) {
               await combinePdfFile(new Uint8Array(bytes), name, insertAt);
             } else {
               await loadPdfFile(new Uint8Array(bytes), name, path);
             }
-          } else if (name.endsWith('.redline')) {
+          } else if (hasExtension(name, '.redline')) {
             const text = await readTextFile(path);
             const blob = new Blob([text], { type: 'application/json' });
             const file = new File([blob], name, { type: 'application/json' });
@@ -1431,7 +1441,7 @@ function setupFileInputs(): void {
       if (isImageFile(file)) {
         showWorking('Loading image…');
         await handleDroppedImage(file);
-      } else if (file.name.endsWith('.pdf')) {
+      } else if (hasExtension(file.name, '.pdf')) {
         const bytes = new Uint8Array(await file.arrayBuffer());
         await loadPdfFile(bytes, file.name);
       } else {
@@ -1531,21 +1541,24 @@ function setupFileInputs(): void {
 async function loadPdfFromProject(p: ProjectData, b: Uint8Array, projectFileName: string | null = null, projectFilePath: string | null = null): Promise<void> {
   showWorking('Opening project…');
   try {
+    // Validate first: a bad embedded PDF must not destroy the open document.
+    const renderer = await loadPdf(b);
+
     project = migrateProjectData(p);
     // Normalize pages from older project files that predate countCategories
     project.pages.forEach(pg => { pg.countCategories ??= []; });
-    pdfBytes = b;
     if (pdfRenderer) { pdfRenderer.destroy(); pdfRenderer = null; }
     stageManager?.stage.destroy();
     stageManager = null;
 
-    pdfRenderer = await loadPdf(b);
+    pdfBytes = b;
+    pdfRenderer = renderer;
     history.length = 0;
     redoHistory.length = 0;
     lastSavedProjectPath = projectFilePath; // if opened from recent, path is already known
     appState.update({
       hasPdf: true,
-      totalPages: pdfRenderer.numPages,
+      totalPages: renderer.numPages,
       activePageIndex: 0,
       zoom: 1,
       units: { ...p.units },
@@ -2350,11 +2363,17 @@ async function init(): Promise<void> {
   // Select tool is default
   appState.setTool('select');
 
-  // Clear autosave on clean exit so the next launch starts fresh.
-  // If the app crashes the autosave is preserved and could be used for recovery.
-  window.addEventListener('beforeunload', () => {
-    clearAutosave().catch(() => { /* best-effort */ });
-  });
+  // Restore autosave on boot (best-effort). Deliberately no beforeunload
+  // clear: a reload is a clean exit and would delete the slot before boot
+  // can restore it.
+  try {
+    const saved = await loadAutosave();
+    if (saved) {
+      await loadPdfFromProject(saved.project, saved.pdfBytes, saved.project.pdfFileName, null);
+    }
+  } catch (err) {
+    console.error('Autosave restore failed:', err);
+  }
 }
 
 init().catch(console.error);
