@@ -50,7 +50,8 @@ test('S4 console.log only behind debug flag', () => {
 
 test('S4 typed tool registry, no Record<string, any>', () => {
   for (const f of srcFiles()) expect(read(f), f).not.toContain('Record<string, any>');
-  expect(read('src/main.ts')).toMatch(/Record<ToolType,\s*ToolProtocol>/);
+  // S6 moved the registry out of the entry file.
+  expect(read('src/app/toolRegistry.ts')).toMatch(/Record<ToolType,\s*ToolProtocol>/);
 });
 
 test('S4 build: no INEFFECTIVE_DYNAMIC_IMPORT, no prod sourcemaps, main chunk <350KB gzip', () => {

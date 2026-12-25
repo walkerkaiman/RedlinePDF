@@ -28,26 +28,36 @@ test('S6 structure: main.ts is a thin entry, logic lives in src/app/', () => {
   expect(main).not.toMatch(/function (undo|init|renderPage|loadPdfFile)\b/);
 });
 
-test('S6 byte-identity probe: debug snapshot hash after scripted draw+undo', async ({ page }) => {
+// Recorded on the pre-extraction build (main.ts at 6fd1488, WebKit + Chromium agree).
+// Clock and RNG are pinned so ids are stable. If an INTENDED behaviour change moves
+// this, re-record from the printed snapshot and say why in the commit.
+const S6_BASELINE_HASH = '3f23bfaf3142f02b54fe65bf75ccab33a9b34cac06f487dab7e25cc748c56e10';
+
+test('S6 byte-identity probe: scripted draw+count+undo+redo matches pre-extraction snapshot', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-01-02T03:04:05Z'));
+  await page.addInitScript(() => {
+    let s = 12345;
+    Math.random = () => { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648; };
+  });
+  await page.goto('/');
   await page.setInputFiles('#file-input-pdf', fx('test.pdf'));
   await page.waitForSelector('#canvas-scroll-container', { state: 'visible' });
   await page.waitForTimeout(900);
   const b = (await page.locator('#konva-container').boundingBox())!;
   await page.click('[data-tool="box"]');
-  await page.mouse.move(b.x + 200, b.y + 200); await page.mouse.down();
-  await page.mouse.move(b.x + 280, b.y + 260, { steps: 4 }); await page.mouse.up();
-  await page.waitForTimeout(250);
+  await page.mouse.move(b.x + 400, b.y + 200); await page.mouse.down();
+  await page.mouse.move(b.x + 480, b.y + 260, { steps: 4 }); await page.mouse.up();
+  await expect.poll(() => D(page, 'd.markupTypes')).toEqual(['box']);
   await page.click('[data-tool="count"]');
-  await page.mouse.click(b.x + 400, b.y + 300); await page.waitForTimeout(250);
-  const snap = await page.evaluate(() => {
-    const d = (window as any).__REDLINE_DEBUG;
-    return JSON.stringify({
-      totalPages: d.totalPages, markups: d.markups, markupTypes: d.markupTypes,
-      selectedIds: d.selectedIds, stagePos: d.stagePos,
-      undoEnabled: d.undoEnabled, redoEnabled: d.redoEnabled,
-    });
-  });
-  const hash = crypto.createHash('sha256').update(snap).digest('hex');
-  console.log('S6-PROBE-HASH ' + hash + ' ' + snap);
-  expect(hash).toMatch(/^[0-9a-f]{64}$/);
+  await page.mouse.click(b.x + 500, b.y + 300);
+  await expect.poll(() => D(page, 'd.markupTypes')).toEqual(['box', 'count-legend', 'count']);
+  const state = () => D(page, `JSON.stringify({ totalPages: d.totalPages, markups: d.currentMarkups, categories: d.allCountCategories,
+    selectedIds: d.selectedIds, rendered: d.renderedNodeIds, stagePos: d.stagePos,
+    undo: !document.getElementById('btn-undo').disabled, redo: !document.getElementById('btn-redo').disabled })`);
+  const snaps = [await state()];
+  await page.click('#btn-undo'); await page.waitForTimeout(200); snaps.push(await state());
+  await page.click('#btn-undo'); await page.waitForTimeout(200); snaps.push(await state());
+  await page.click('#btn-redo'); await page.waitForTimeout(200); snaps.push(await state());
+  const hash = crypto.createHash('sha256').update(snaps.join('\n')).digest('hex');
+  expect(hash, snaps.join('\n')).toBe(S6_BASELINE_HASH);
 });
