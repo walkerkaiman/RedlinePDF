@@ -256,7 +256,7 @@ markup rather than guessing from the canvas.
 > under the pointer via `stage.getIntersection(pointerPos)` and calls `appState.setSelection(id)`
 > (Shift+click toggles into/out of the multi-selection; clicking empty canvas deselects). On any
 > selection it also draws a dashed highlight and attaches a `Konva.Transformer` so the markup can
-> be dragged (move) or resized/rotated; both emit `markup-transform`, which `src/app/wiring.ts` bakes back
+> be dragged (move) or resized/rotated; both emit `markup-transform`, which `src/app/render.ts` bakes back
 > into the PDF-space model.
 >
 > **The stage is scaled/offset to fit the PDF page** (e.g. `stageScale≈0.70, x≈305, y≈40`).
